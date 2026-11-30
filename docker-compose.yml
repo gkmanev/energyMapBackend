@@ -26,6 +26,19 @@ services:
         condition: service_healthy
     restart: always
 
+  celery_flows_ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: celery -A data_api worker -l info -Q flows_ui --concurrency=1 --prefetch-multiplier=1 --hostname=flows-ui@%h
+    env_file: [.env]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: always
+
   celery_flows:
     profiles: [legacy_flows]
     build:

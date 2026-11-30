@@ -118,6 +118,24 @@ def _flow_redis():
                           socket_connect_timeout=10, decode_responses=True)
 
 
+@shared_task(queue="flows_ui", expires=840, soft_time_limit=600, time_limit=660)
+def fetch_flows_ui_task():
+    """Refresh today's published UI flows on an isolated queue every 15 minutes."""
+    redis = _flow_redis()
+    lock = redis.lock("entsoe:flows:ui:refresh", timeout=900, blocking=False)
+    try:
+        if not lock.acquire(blocking=False):
+            logger.info("Skipping UI flow refresh: another run is active")
+            return
+        try:
+            logger.info("Refreshing all European UI flows for today")
+            call_command("fetch_flows_ui", all_eu=True, timeout=90, limit=0)
+        finally:
+            lock.release()
+    finally:
+        redis.close()
+
+
 def _flow_key(source, destination):
     return f"entsoe:flows:pending:{source}:{destination}"
 

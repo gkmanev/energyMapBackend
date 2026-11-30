@@ -183,3 +183,32 @@ class FlowIngestionTests(SimpleTestCase):
             tasks.fetch_flows_hourly_task.run()
             tasks.fetch_flow_border_task.run("DE", "FR", "old-token")
         redis.assert_not_called()
+
+
+class UiFlowScheduleTests(SimpleTestCase):
+    def test_schedule_runs_at_each_quarter_hour_on_its_own_queue(self):
+        item = settings.CELERY_BEAT_SCHEDULE["fetch_flows_ui_quarter_hourly"]
+        self.assertEqual(item["schedule"].minute, {0, 15, 30, 45})
+        self.assertEqual(item["task"], "entsoe_api.tasks.fetch_flows_ui_task")
+        self.assertEqual(item["options"], {"queue": "flows_ui", "expires": 840})
+
+    def test_refresh_calls_command_and_releases_lock(self):
+        with patch("entsoe_api.tasks._flow_redis") as connect, patch("entsoe_api.tasks.call_command") as command:
+            tasks.fetch_flows_ui_task.run()
+            command.assert_called_once_with("fetch_flows_ui", all_eu=True, timeout=90, limit=0)
+            connect.return_value.lock.return_value.release.assert_called_once()
+            connect.return_value.close.assert_called_once()
+
+    def test_overlapping_refresh_is_skipped(self):
+        with patch("entsoe_api.tasks._flow_redis") as connect, patch("entsoe_api.tasks.call_command") as command:
+            connect.return_value.lock.return_value.acquire.return_value = False
+            tasks.fetch_flows_ui_task.run()
+            command.assert_not_called()
+            connect.return_value.lock.return_value.release.assert_not_called()
+
+    def test_failed_refresh_releases_lock_for_next_scheduled_run(self):
+        with patch("entsoe_api.tasks._flow_redis") as connect, patch("entsoe_api.tasks.call_command", side_effect=RuntimeError("source unavailable")):
+            with self.assertRaisesMessage(RuntimeError, "source unavailable"):
+                tasks.fetch_flows_ui_task.run()
+            connect.return_value.lock.return_value.release.assert_called_once()
+            connect.return_value.close.assert_called_once()
