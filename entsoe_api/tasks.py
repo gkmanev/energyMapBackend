@@ -136,6 +136,9 @@ def fetch_flows_hourly_task():
     after deployment. Reservations cover both queued and running work, preventing
     a slow sweep from creating a fresh backlog on every scheduler tick.
     """
+    if not getattr(settings, "ENTSOE_A11_FLOWS_ENABLED", False):
+        logger.info("Legacy A11 flow importer is disabled")
+        return
     from entsoe_api.management.commands.fetch_flows import (
         _load_country_to_eics_from_settings, build_flow_pairs,
     )
@@ -161,6 +164,9 @@ def fetch_flows_hourly_task():
              rate_limit="120/m", acks_late=True, reject_on_worker_lost=True)
 def fetch_flow_border_task(source, destination, token):
     """Fetch and save one directed border without waiting for other countries."""
+    if not getattr(settings, "ENTSOE_A11_FLOWS_ENABLED", False):
+        logger.info("Legacy A11 flow importer is disabled")
+        return
     from entsoe_api.entsoe_data import EntsoePhysicalFlows
     from entsoe_api.helper import save_flows_df
 

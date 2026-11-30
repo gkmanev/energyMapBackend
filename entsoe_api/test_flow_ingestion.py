@@ -16,6 +16,7 @@ from .management.commands.fetch_flows import build_flow_pairs
 from . import tasks
 
 
+@override_settings(ENTSOE_A11_FLOWS_ENABLED=True)
 class FlowIngestionTests(SimpleTestCase):
     def test_great_britain_and_ireland_are_included_using_settings_iso_codes(self):
         self.assertCountEqual(build_flow_pairs({"GB": "gb", "IE": "ie"}),
@@ -171,8 +172,14 @@ class FlowIngestionTests(SimpleTestCase):
             redis.eval.assert_not_called()
             redis.lock.return_value.release.assert_called_once()
 
-    def test_europe_schedule_uses_dedicated_dispatch_queue_and_expires_stale_ticks(self):
-        schedule = settings.CELERY_BEAT_SCHEDULE["fetch_flows_hourly"]
-        self.assertEqual(schedule["options"], {"queue": "flows_dispatch", "expires": 240})
-        self.assertEqual(schedule["schedule"].minute, set(range(0, 60, 5)))
-        self.assertNotIn("fetch_flows_bg", settings.CELERY_BEAT_SCHEDULE)
+    def test_legacy_flow_schedule_is_removed(self):
+        self.assertFalse(any(item["task"] in {
+            "entsoe_api.tasks.fetch_flows_hourly_task", "entsoe_api.tasks.fetch_flows_bg_task",
+        } for item in settings.CELERY_BEAT_SCHEDULE.values()))
+
+    @override_settings(ENTSOE_A11_FLOWS_ENABLED=False)
+    def test_queued_legacy_tasks_do_nothing_when_importer_disabled(self):
+        with patch("entsoe_api.tasks._flow_redis") as redis:
+            tasks.fetch_flows_hourly_task.run()
+            tasks.fetch_flow_border_task.run("DE", "FR", "old-token")
+        redis.assert_not_called()

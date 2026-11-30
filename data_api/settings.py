@@ -235,11 +235,6 @@ CELERY_BEAT_SCHEDULE = {
         "task": "entsoe_api.tasks.fetch_generation_tr_hourly_task",
         "schedule": crontab(minute=35),
     },
-    "fetch_flows_hourly": {
-        "task": "entsoe_api.tasks.fetch_flows_hourly_task",
-        "schedule": crontab(minute="*/5"),
-        "options": {"queue": "flows_dispatch", "expires": 240},
-    },
     "fetch_generation_eso_bg_quarter_hourly": {
         "task": "entsoe_api.tasks.fetch_generation_eso_bg_quarter_hourly_task",
         "schedule": crontab(minute="*/15"),
@@ -248,6 +243,10 @@ CELERY_BEAT_SCHEDULE = {
 
 
 CELERY_TIMEZONE = "Europe/Sofia"
+
+# The UI management command is now the flow source. Keep legacy tasks inert,
+# including any messages left in the broker from before this change.
+ENTSOE_A11_FLOWS_ENABLED = False
 CELERY_ENABLE_UTC = True  # keep True; Celery handles conversions
 
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER", "redis://redis:6379/0")

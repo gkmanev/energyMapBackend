@@ -27,6 +27,7 @@ services:
     restart: always
 
   celery_flows:
+    profiles: [legacy_flows]
     build:
       context: .
       dockerfile: Dockerfile
@@ -40,6 +41,7 @@ services:
     restart: always
 
   celery_flows_dispatch:
+    profiles: [legacy_flows]
     build:
       context: .
       dockerfile: Dockerfile
