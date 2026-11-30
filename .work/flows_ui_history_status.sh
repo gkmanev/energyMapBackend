@@ -1,0 +1,3 @@
+if test -f /tmp/entsoe-ui-history-20260901-20261124.ok; then echo HISTORY_OK; elif test -f /tmp/entsoe-ui-history-20260901-20261124.failed; then echo HISTORY_FAILED; else echo HISTORY_RUNNING; fi
+docker compose exec -T web python -c 'import json; from pathlib import Path; p=Path("/tmp/entsoe-ui-history-20260901-20261124/results.json"); rows=json.loads(p.read_text()) if p.exists() else []; print(json.dumps({"completed_days":len(rows),"total_days":85,"verified_records":sum(r.get("verified_records",0) for r in rows),"through":max((r["day"] for r in rows),default=None),"failed_days":[r for r in rows if "error" in r]}))'
+tail -4 /tmp/entsoe-ui-history-20260901-20261124.log

@@ -1,0 +1,1 @@
+docker compose exec -T web python -c 'from pathlib import Path; import json; files=sorted(Path("/tmp").glob("all-quarterhour-flows-*.jsonl.gz"),key=lambda p:p.stat().st_mtime); print(json.dumps([{"backup":str(p),"bytes":p.stat().st_size} for p in files[-2:]]))'

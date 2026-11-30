@@ -1,0 +1,2 @@
+docker compose exec -T celery_flows_ui python -c 'import os,json; from pathlib import Path; os.environ.setdefault("DJANGO_SETTINGS_MODULE","data_api.settings"); import django; django.setup(); from data_api.celery import app; r=app.AsyncResult(Path("/tmp/ui-flow-schedule-test-task-id").read_text()); print(json.dumps({"task_id":r.id,"state":r.state,"success":r.successful()}))'
+docker compose logs --since 10m --tail 35 celery_flows_ui celery_beat
