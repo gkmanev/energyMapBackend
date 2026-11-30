@@ -245,9 +245,9 @@ def _now_utc() -> dt.datetime:
 
 
 CHART_GENERATION_SERIES = {
-    "res": {"label": "RES (solar + wind)", "psr_types": {"B16", "B18", "B19"}},
+    "res": {"label": "RES (solar + wind)", "psr_types": {"B16", "B18", "B19", "WIND"}},
     "solar": {"label": "Solar", "psr_types": {"B16"}},
-    "wind": {"label": "Wind", "psr_types": {"B18", "B19"}},
+    "wind": {"label": "Wind", "psr_types": {"B18", "B19", "WIND"}},
 }
 
 
@@ -375,18 +375,24 @@ def _build_price_chart_panel(query: ParsedChartQuery) -> dict:
             datetime_utc__lt=query.end_utc,
         )
         .order_by("datetime_utc")
-        .values("country_id", "datetime_utc", "price")
+        .values("country_id", "datetime_utc", "price", "currency")
     )
 
     grouped_values: dict[tuple[str, dt.datetime], List[float]] = defaultdict(list)
+    currencies: dict[str, str] = {}
     for row in rows:
         price = row["price"]
         if price is None:
             continue
+        country, currency = row["country_id"], row["currency"] or "EUR"
+        if country in currencies and currencies[country] != currency:
+            raise ValueError("Price chart contains more than one currency for a country.")
+        currencies[country] = currency
         bucket = _chart_bucket_start(row["datetime_utc"], query.resolution)
         grouped_values[(row["country_id"], bucket)].append(float(price))
 
     if len(query.countries) == 1:
+        unit = currencies.get(query.country, "GBP" if query.country == "GB" else "EUR") + "/MWh"
         data = [
             {
                 "datetime_utc": _fmt_z(bucket),
@@ -400,12 +406,12 @@ def _build_price_chart_panel(query: ParsedChartQuery) -> dict:
             "title": f"{query.country} day-ahead prices",
             "type": query.chart_type,
             "x_key": "datetime_utc",
-            "unit": "EUR/MWh",
+            "unit": unit,
             "series": [
                 {
                     "id": "price",
                     "name": "Day-ahead price",
-                    "unit": "EUR/MWh",
+                    "unit": unit,
                     "data": data,
                 }
             ],
@@ -424,12 +430,12 @@ def _build_price_chart_panel(query: ParsedChartQuery) -> dict:
         "title": f"{' vs '.join(query.countries)} day-ahead prices",
         "type": query.chart_type,
         "x_key": "datetime_utc",
-        "unit": "EUR/MWh",
+        "unit": next(iter(set(currencies.values()))) + "/MWh" if len(set(currencies.values())) == 1 else "native currency/MWh",
         "series": [
             {
                 "id": country_code.lower(),
                 "name": country_code,
-                "unit": "EUR/MWh",
+                "unit": currencies.get(country_code, "GBP" if country_code == "GB" else "EUR") + "/MWh",
                 "data": series_points[country_code],
             }
             for country_code in query.countries
@@ -449,7 +455,7 @@ def _fetch_price_data_for_analysis(query: ParsedDataQuery) -> list[dict]:
             price__isnull=False,
         )
         .annotate(day=TruncDay("datetime_utc"))
-        .values("country_id", "day")
+        .values("country_id", "day", "currency")
         .annotate(
             avg_price=Avg("price"),
             max_price=Max("price"),
@@ -462,9 +468,10 @@ def _fetch_price_data_for_analysis(query: ParsedDataQuery) -> list[dict]:
         {
             "country": r["country_id"],
             "date": r["day"].strftime("%Y-%m-%d"),
-            "avg_eur_mwh": round(float(r["avg_price"]), 2) if r["avg_price"] is not None else None,
-            "max_eur_mwh": round(float(r["max_price"]), 2) if r["max_price"] is not None else None,
-            "min_eur_mwh": round(float(r["min_price"]), 2) if r["min_price"] is not None else None,
+            f"avg_{r['currency'].lower()}_mwh": round(float(r["avg_price"]), 2) if r["avg_price"] is not None else None,
+            f"max_{r['currency'].lower()}_mwh": round(float(r["max_price"]), 2) if r["max_price"] is not None else None,
+            f"min_{r['currency'].lower()}_mwh": round(float(r["min_price"]), 2) if r["min_price"] is not None else None,
+            "currency": r["currency"],
             "hour_count": r["hour_count"],
         }
         for r in rows

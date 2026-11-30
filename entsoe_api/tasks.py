@@ -136,6 +136,29 @@ def fetch_flows_ui_task():
         redis.close()
 
 
+@shared_task(queue="gb_data", expires=840, soft_time_limit=900, time_limit=960)
+def fetch_gb_data_task():
+    """Refresh the latest GB day-ahead prices, generation and renewable forecasts."""
+    redis = _flow_redis()
+    lock = redis.lock("entsoe:gb:data:refresh", timeout=1200, blocking=False)
+    try:
+        if not lock.acquire(blocking=False):
+            logger.info("Skipping GB data refresh: another run is active")
+            return
+        try:
+            call_command("fetch_gb_data")
+        finally:
+            lock.release()
+    finally:
+        redis.close()
+
+
+@shared_task(queue="gb_data", expires=3300, soft_time_limit=600, time_limit=660)
+def fetch_gb_weather_task():
+    call_command("fetch_wind_speed", country="GB", forecast_days=7)
+    call_command("fetch_global_tilted_irradiance", country="GB", forecast_days=7)
+
+
 def _flow_key(source, destination):
     return f"entsoe:flows:pending:{source}:{destination}"
 

@@ -71,7 +71,7 @@ def psr_parameter(*, required: bool = False, allow_multiple: bool = False) -> Op
         type=OpenApiTypes.STR,
         location=OpenApiParameter.QUERY,
         required=required,
-        description=f"ENTSO-E production type code such as `B16` (solar) or `B18` (wind).{suffix}",
+        description=f"Production type code such as `B16` (solar), `B18` (offshore wind), or `WIND` (GB combined wind where no onshore/offshore split is published).{suffix}",
     )
 
 

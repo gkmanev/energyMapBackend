@@ -244,6 +244,16 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="*/15"),
         "options": {"queue": "flows_ui", "expires": 840},
     },
+    "fetch_gb_data_quarter_hourly": {
+        "task": "entsoe_api.tasks.fetch_gb_data_task",
+        "schedule": crontab(minute="*/15"),
+        "options": {"queue": "gb_data", "expires": 840},
+    },
+    "fetch_gb_weather_hourly": {
+        "task": "entsoe_api.tasks.fetch_gb_weather_task",
+        "schedule": crontab(minute=12),
+        "options": {"queue": "gb_data", "expires": 3300},
+    },
 }
 
 
@@ -252,6 +262,7 @@ CELERY_TIMEZONE = "Europe/Sofia"
 # The UI management command is now the flow source. Keep legacy tasks inert,
 # including any messages left in the broker from before this change.
 ENTSOE_A11_FLOWS_ENABLED = False
+
 CELERY_ENABLE_UTC = True  # keep True; Celery handles conversions
 
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER", "redis://redis:6379/0")
@@ -465,6 +476,7 @@ ENTSOE_CAPACITY_EIC_OVERRIDES = {
 
 
 COUNTRY_COORDS = [
+  { "code": "GB", "lat": 55.3781, "lng": -3.4360 },
   { "code": "AT", "lat": 47.5162, "lng": 14.5501 },
   { "code": "BE", "lat": 50.5039, "lng": 4.4699 },
   { "code": "BG", "lat": 42.7339, "lng": 25.4858 },

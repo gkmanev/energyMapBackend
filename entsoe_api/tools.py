@@ -23,9 +23,9 @@ from .models import (
 MAX_ROWS_TO_MODEL = 400
 
 CHART_GENERATION_SERIES = {
-    "res": {"label": "RES (solar + wind)", "psr_types": {"B16", "B18", "B19"}},
+    "res": {"label": "RES (solar + wind)", "psr_types": {"B16", "B18", "B19", "WIND"}},
     "solar": {"label": "Solar", "psr_types": {"B16"}},
-    "wind": {"label": "Wind", "psr_types": {"B18", "B19"}},
+    "wind": {"label": "Wind", "psr_types": {"B18", "B19", "WIND"}},
 }
 
 
@@ -236,13 +236,14 @@ def _exec_get_prices(inputs: dict, ctx: dict) -> dict:
                 price__isnull=False,
             )
             .order_by("country_id", "datetime_utc")
-            .values("country_id", "datetime_utc", "price")
+            .values("country_id", "datetime_utc", "price", "currency")
         )
         result_rows = [
             {
                 "country": row["country_id"],
                 "datetime_utc": _fmt_z(row["datetime_utc"]),
-                "price_eur_mwh": round(float(row["price"]), 3),
+                f"price_{(row['currency'] or 'EUR').lower()}_mwh": round(float(row["price"]), 3),
+                "currency": row["currency"] or "EUR",
             }
             for row in rows
         ]
@@ -258,7 +259,7 @@ def _exec_get_prices(inputs: dict, ctx: dict) -> dict:
                 price__isnull=False,
             )
             .annotate(bucket=trunc_fn("datetime_utc", tzinfo=dt.timezone.utc))
-            .values("country_id", "bucket")
+            .values("country_id", "bucket", "currency")
             .annotate(avg_price=Avg("price"))
             .order_by("country_id", "bucket")
         )
@@ -266,15 +267,16 @@ def _exec_get_prices(inputs: dict, ctx: dict) -> dict:
             {
                 "country": row["country_id"],
                 "datetime_utc": _fmt_z(row["bucket"]),
-                "price_eur_mwh": round(float(row["avg_price"]), 3),
+                f"price_{(row['currency'] or 'EUR').lower()}_mwh": round(float(row["avg_price"]), 3),
+                "currency": row["currency"] or "EUR",
             }
             for row in rows
             if row["avg_price"] is not None
         ]
 
     return _cap_rows(result_rows) | {
-        "unit": "EUR/MWh",
-        "dataset": "A44 day-ahead prices",
+        "unit": next(iter({r['currency'] for r in result_rows})) + "/MWh" if len({r['currency'] for r in result_rows}) == 1 else "native currency/MWh",
+        "dataset": "Day-ahead auction prices (ENTSO-E / NESO N2EX)",
         "countries": countries,
         "resolution": resolution,
     }
@@ -555,7 +557,7 @@ TOOLS: dict[str, dict] = {
     "get_day_ahead_prices": {
         "schema": {
             "name": "get_day_ahead_prices",
-            "description": "Day-ahead electricity prices in EUR/MWh from ENTSO-E A44.",
+            "description": "Day-ahead auction prices in their published currency: EUR/MWh for most areas, GBP/MWh for Great Britain. Do not compare currencies without conversion.",
             "input_schema": {
                 "type": "object",
                 "properties": {**_COUNTRIES_PROP, **_WINDOW_PROPS, **_RESOLUTION_PROP},

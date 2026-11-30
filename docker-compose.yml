@@ -26,6 +26,19 @@ services:
         condition: service_healthy
     restart: always
 
+  celery_gb_data:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: celery -A data_api worker -l info -Q gb_data --concurrency=1 --prefetch-multiplier=1 --hostname=gb-data@%h
+    env_file: [.env]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: always
+
   celery_flows_ui:
     build:
       context: .

@@ -56,7 +56,7 @@ ANALYZE_QUERY_TOOL: dict = {
                 "description": (
                     "generation_res: RES (solar+wind) actual generation from A69. "
                     "generation: all production types actual generation from A75. "
-                    "prices: day-ahead electricity prices EUR/MWh from A44. "
+                    "prices: day-ahead electricity prices in the published currency (GBP/MWh for GB). "
                     "capacity: installed generation capacity snapshots from A68. "
                     "flows: cross-border physical power flows from A11."
                 ),
@@ -152,7 +152,7 @@ SYSTEM_PROMPT = """You are an energy data assistant for visualize.energy, a Euro
 - **generation_res** – Actual RES (renewable energy sources) generation per country from the ENTSO-E A69 dataset.
   Supported generation_series: "res" (solar + wind combined), "solar" (B16), "wind" (B18/B19).
 - **generation** – Actual generation by all production types from the A75 dataset.
-- **prices** – Day-ahead electricity prices in EUR/MWh from the A44 dataset.
+- **prices** – Day-ahead auction prices in their published currency (GBP/MWh for GB; EUR/MWh for most other areas).
 - **capacity** – Annual installed generation capacity snapshots by production type from the A68 dataset.
 - **flows** – Cross-border physical power flows between country pairs from the A11 dataset.
 
@@ -976,7 +976,7 @@ def build_data_description(query: ParsedDataQuery) -> str:
     countries_str = ", ".join(query.countries)
     if query.data_type == "prices":
         return (
-            f"Day-ahead electricity prices (EUR/MWh) for {countries_str} — {query.time_phrase}. "
+            f"Day-ahead electricity prices in their published currency (GBP/MWh for GB; EUR/MWh for most other areas) for {countries_str} — {query.time_phrase}. "
             "Columns: date, avg_eur_mwh, max_eur_mwh, min_eur_mwh, hour_count."
         )
     if query.data_type == "capacity":
