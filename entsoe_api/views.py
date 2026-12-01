@@ -10,6 +10,9 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth import password_validation
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.core.cache import cache
 from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
@@ -24,6 +27,7 @@ from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schem
 from rest_framework.views import APIView
 from rest_framework.decorators import api_view
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.reverse import reverse
@@ -50,6 +54,8 @@ from entsoe_api.serializers import (
     CountryWindSpeedPointSerializer,
     PhysicalFlowSerializer,
     RegisterSerializer,
+    PasswordResetRequestSerializer,
+    PasswordResetConfirmSerializer,
 )
 from .api_docs import (
     CountryFlowsRangeResponseSerializer,
@@ -99,6 +105,7 @@ from .api_docs import (
 from .agent import run_energy_agent
 from .conversation import append_turn, generate_conversation_id, load_history
 from .email_activation import activation_token_generator, send_activation_email
+from .password_reset import password_reset_token_generator, send_password_reset_email
 from .flow_series import RESOLUTIONS as FLOW_RESOLUTIONS, build_flow_series
 
 logger = logging.getLogger(__name__)
@@ -651,6 +658,8 @@ def _flow_field_names() -> Tuple[str, str, str]:
                 "auth_login": "https://api.example.com/api/auth/login/",
                 "auth_refresh": "https://api.example.com/api/auth/refresh/",
                 "auth_me": "https://api.example.com/api/auth/me/",
+                "auth_password_reset": "https://api.example.com/api/auth/password-reset/",
+                "auth_password_reset_confirm": "https://api.example.com/api/auth/password-reset/confirm/",
                 "capacity_latest": "https://api.example.com/api/capacity/latest/",
                 "capacity_bulk_latest": "https://api.example.com/api/capacity/bulk-latest/",
                 "generation_yesterday": "https://api.example.com/api/generation/yesterday/",
@@ -682,6 +691,8 @@ def api_root(request, format=None):
         "auth_login": request.build_absolute_uri(reverse("auth-login")),
         "auth_refresh": request.build_absolute_uri(reverse("token-refresh")),
         "auth_me": request.build_absolute_uri(reverse("auth-me")),
+        "auth_password_reset": request.build_absolute_uri(reverse("password-reset")),
+        "auth_password_reset_confirm": request.build_absolute_uri(reverse("password-reset-confirm")),
         "capacity_latest": request.build_absolute_uri(reverse("capacity-latest")),
         "capacity_bulk_latest": request.build_absolute_uri(reverse("capacity-bulk-latest")),
         "generation_yesterday": request.build_absolute_uri(reverse("generation-yesterday")),
@@ -806,6 +817,67 @@ class ActivateAccountView(APIView):
         user.save(update_fields=["is_active"])
         frontend_url = settings.FRONTEND_PUBLIC_URL.rstrip("/")
         return redirect(f"{frontend_url}/login?{urlencode({'activated': '1'})}")
+
+
+class PasswordResetThrottle(SimpleRateThrottle):
+    scope = "password_reset"
+    rate = "5/hour"
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {"scope": self.scope, "ident": self.get_ident(request)}
+
+
+class PasswordResetRequestView(APIView):
+    authentication_classes = []
+    permission_classes = []
+    throttle_classes = [PasswordResetThrottle]
+
+    @extend_schema(
+        tags=["Meta"], summary="Request a password reset email",
+        description="Sends a one-time link valid for one hour. Always returns the same response for valid email input.",
+        request=PasswordResetRequestSerializer,
+        responses={200: ActivationPendingResponseSerializer, 400: BAD_REQUEST_RESPONSE, 429: BAD_REQUEST_RESPONSE},
+    )
+    def post(self, request):
+        serializer = PasswordResetRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = User.objects.filter(email__iexact=serializer.validated_data["email"], is_active=True).first()
+        if user is not None and user.has_usable_password():
+            try:
+                send_password_reset_email(user)
+            except Exception:
+                logger.exception("Failed to send password reset email for user %s", user.pk)
+        return Response({"detail": "If an eligible account exists, we have sent a password reset link."})
+
+
+class PasswordResetConfirmView(APIView):
+    authentication_classes = []
+    permission_classes = []
+    throttle_classes = [PasswordResetThrottle]
+
+    @extend_schema(
+        tags=["Meta"], summary="Set a new password using a reset link",
+        request=PasswordResetConfirmSerializer,
+        responses={200: ActivationPendingResponseSerializer, 400: BAD_REQUEST_RESPONSE, 429: BAD_REQUEST_RESPONSE},
+    )
+    @transaction.atomic
+    def post(self, request):
+        serializer = PasswordResetConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            user = User.objects.select_for_update().get(pk=force_str(urlsafe_base64_decode(data["uid"])), is_active=True)
+        except (User.DoesNotExist, ValueError, TypeError, OverflowError):
+            user = None
+        if user is None or not user.has_usable_password() or not password_reset_token_generator.check_token(user, data["token"]):
+            return Response({"detail": "This password reset link is invalid or has expired."}, status=400)
+        try:
+            password_validation.validate_password(data["password"], user)
+        except ValidationError as exc:
+            return Response({"password": exc.messages}, status=400)
+        user.set_password(data["password"])
+        user.save(update_fields=["password"])
+        return Response({"detail": "Your password has been reset. You can now log in."})
 
 
 class MeView(APIView):

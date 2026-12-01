@@ -24,6 +24,8 @@ from .views import (
     CountryFlowsRangeView,
     PhysicalFlowsRangeView,
     RegisterView,
+    PasswordResetRequestView,
+    PasswordResetConfirmView,
     api_root,
 )
 
@@ -34,6 +36,8 @@ urlpatterns = [
     path("api/auth/refresh/", AuthTokenRefreshView.as_view(), name="token-refresh"),
     path("api/auth/activate/<uidb64>/<token>/", ActivateAccountView.as_view(), name="auth-activate"),
     path("api/auth/me/", MeView.as_view(), name="auth-me"),
+    path("api/auth/password-reset/", PasswordResetRequestView.as_view(), name="password-reset"),
+    path("api/auth/password-reset/confirm/", PasswordResetConfirmView.as_view(), name="password-reset-confirm"),
     path("api/chat/", EnergyAgentChatView.as_view(), name="energy-chat"),
     path("api/chart-query/", ChartQueryView.as_view(), name="chart-query"),
     path("api/capacity/latest/", CountryCapacityLatestView.as_view(), name="capacity-latest"),

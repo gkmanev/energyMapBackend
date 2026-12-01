@@ -198,6 +198,8 @@ class ApiRootResponseSerializer(serializers.Serializer):
     auth_login = serializers.URLField()
     auth_refresh = serializers.URLField()
     auth_me = serializers.URLField()
+    auth_password_reset = serializers.URLField()
+    auth_password_reset_confirm = serializers.URLField()
     capacity_latest = serializers.URLField()
     capacity_bulk_latest = serializers.URLField()
     generation_yesterday = serializers.URLField()
