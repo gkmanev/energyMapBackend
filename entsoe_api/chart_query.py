@@ -5,9 +5,10 @@ import json
 import re
 from dataclasses import dataclass, field
 
-import anthropic
 from django.conf import settings
 from django.utils.dateparse import parse_date, parse_datetime
+
+from .llm import EnergyModelClient
 
 
 # ──────────────────────────── Tool definition ────────────────────────────────
@@ -172,7 +173,7 @@ LT, LU, LV, ME, MK, MT, NL, NO, PL, PT, RO, RS, SE, SI, SK, TR, UA, XK, GE and o
   "what was the", "what is the", "how much did", "days with", "hours above/below".
   Also use "data" when user asks about installed capacity (data_type: capacity) — the backend
   will look up the capacity snapshot for the requested country and year.
-  The backend will fetch the raw data and pass it back to Claude for analysis, so there is no
+  The backend will fetch the raw data and pass it back to the model for analysis, so there is no
   need to specify an aggregate function — just classify as "data" and extract the query parameters.
   - Supported for data_type "prices", "generation_res", and "capacity".
     For data_type "flows" or "generation" use intent "chart" instead.
@@ -492,22 +493,15 @@ def _format_utc_z(value: dt.datetime) -> str:
     return _ensure_utc(value).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-# ────────────────────────── Claude API call ──────────────────────────────────
+# ────────────────────────── the model API call ──────────────────────────────────
 
-def _call_claude_for_intent(
+def _call_model_for_intent(
     message: str,
     *,
     previous_query: dict | None = None,
     conversation_messages: list[dict[str, str]] | None = None,
     pending_clarification: dict | None = None,
 ) -> dict:
-    api_key = getattr(settings, "ANTHROPIC_API_KEY", "") or ""
-    if not api_key:
-        raise ValueError("ANTHROPIC_API_KEY is not configured.")
-
-    model = getattr(settings, "CLAUDE_CHAT_MODEL", "claude-sonnet-4-6")
-    timeout_seconds = float(getattr(settings, "CLAUDE_CHAT_TIMEOUT", 30))
-
     # Build system prompt additions for stateful context
     system_parts = [SYSTEM_PROMPT]
     if previous_query:
@@ -532,8 +526,7 @@ def _call_claude_for_intent(
             content = str(msg.get("content", "")).strip()
             if role in {"user", "assistant"} and content:
                 messages.append({"role": role, "content": content})
-        # Anthropic requires messages to start with "user" and not end with "user"
-        # before appending the new user turn — trim trailing user messages
+        # Keep complete conversation turns before appending the current message.
         while messages and messages[0]["role"] == "assistant":
             messages.pop(0)
         while messages and messages[-1]["role"] == "user":
@@ -541,28 +534,23 @@ def _call_claude_for_intent(
 
     messages.append({"role": "user", "content": message})
 
-    client = anthropic.Anthropic(api_key=api_key, timeout=timeout_seconds)
+    client = EnergyModelClient()
     try:
-        response = client.messages.create(
-            model=model,
-            max_tokens=1024,
+        response = client.create(
+            max_tokens=int(getattr(settings, "OPENAI_CHAT_MAX_OUTPUT_TOKENS", 4096)),
             system=full_system,
             messages=messages,
             tools=[ANALYZE_QUERY_TOOL],
             tool_choice={"type": "tool", "name": "analyze_energy_query"},
         )
-    except anthropic.APIConnectionError as exc:
-        raise ValueError(f"Claude request failed (connection error): {exc}") from exc
-    except anthropic.RateLimitError as exc:
-        raise ValueError(f"Claude request failed (rate limit): {exc}") from exc
-    except anthropic.APIStatusError as exc:
-        raise ValueError(f"Claude request failed ({exc.status_code}): {exc.message}") from exc
+    finally:
+        client.close()
 
     for block in response.content:
         if block.type == "tool_use" and block.name == "analyze_energy_query":
             return block.input
 
-    raise ValueError("Claude did not return a structured analysis.")
+    raise ValueError("OpenAI did not return a structured analysis.")
 
 
 # ──────────────────────── Query normalization helpers ────────────────────────
@@ -843,7 +831,7 @@ def _parse_data_query(
     if not countries:
         raise ChartQueryNeedsClarification(["country"])
     if any(len(c) != 2 or not c.isalpha() for c in countries):
-        raise ValueError("Claude returned invalid country codes.")
+        raise ValueError("the model returned invalid country codes.")
     country = compat_country if compat_country in countries else countries[0]
 
     explicit_month_window = _extract_calendar_month_window(message, now_utc)
@@ -905,7 +893,7 @@ def _parse_ready_chart_query(
     if not countries:
         raise ChartQueryNeedsClarification(["country"])
     if any(len(c) != 2 or not c.isalpha() for c in countries):
-        raise ValueError("Claude returned invalid country codes.")
+        raise ValueError("the model returned invalid country codes.")
 
     country = compat_country if compat_country in countries else countries[0]
 
@@ -913,13 +901,13 @@ def _parse_ready_chart_query(
     if resolution == "native":
         resolution = ""
     if resolution not in {"", "d", "m", "y"}:
-        raise ValueError("Claude returned an unsupported resolution.")
+        raise ValueError("the model returned an unsupported resolution.")
 
     generation_series = _ordered_unique(
         [str(item).strip().lower() for item in intent.get("generation_series", []) if str(item).strip()]
     )
     if any(item not in {"res", "solar", "wind"} for item in generation_series):
-        raise ValueError("Claude returned unsupported generation series.")
+        raise ValueError("the model returned unsupported generation series.")
 
     include_prices = bool(intent.get("include_prices", False))
     if not generation_series and _message_implies_res_generation(message):
@@ -970,7 +958,7 @@ def _parse_ready_chart_query(
     )
 
 
-# ─────────────────────── Data analysis (second Claude call) ──────────────────
+# ─────────────────────── Data analysis (second the model call) ──────────────────
 
 def build_data_description(query: ParsedDataQuery) -> str:
     countries_str = ", ".join(query.countries)
@@ -992,19 +980,13 @@ def build_data_description(query: ParsedDataQuery) -> str:
     )
 
 
-def call_claude_for_data_analysis(
+def call_model_for_data_analysis(
     question: str,
     data_rows: list[dict],
     *,
     data_description: str,
 ) -> str:
-    """Second Claude call: receives fetched data rows and answers the user's question."""
-    api_key = getattr(settings, "ANTHROPIC_API_KEY", "") or ""
-    if not api_key:
-        raise ValueError("ANTHROPIC_API_KEY is not configured.")
-
-    model = getattr(settings, "CLAUDE_CHAT_MODEL", "claude-sonnet-4-6")
-    timeout_seconds = float(getattr(settings, "CLAUDE_CHAT_TIMEOUT", 30))
+    """Receive fetched data rows and answer the user's question."""
 
     system = (
         "You are an energy data analyst. "
@@ -1020,26 +1002,21 @@ def call_claude_for_data_analysis(
         f"Question: {question}"
     )
 
-    client = anthropic.Anthropic(api_key=api_key, timeout=timeout_seconds)
+    client = EnergyModelClient()
     try:
-        response = client.messages.create(
-            model=model,
-            max_tokens=512,
+        response = client.create(
+            max_tokens=int(getattr(settings, "OPENAI_CHAT_MAX_OUTPUT_TOKENS", 4096)),
             system=system,
             messages=[{"role": "user", "content": user_content}],
         )
-    except anthropic.APIConnectionError as exc:
-        raise ValueError(f"Claude analysis request failed (connection error): {exc}") from exc
-    except anthropic.RateLimitError as exc:
-        raise ValueError(f"Claude analysis request failed (rate limit): {exc}") from exc
-    except anthropic.APIStatusError as exc:
-        raise ValueError(f"Claude analysis request failed ({exc.status_code}): {exc.message}") from exc
+    finally:
+        client.close()
 
     for block in response.content:
         if hasattr(block, "text"):
             return block.text.strip()
 
-    raise ValueError("Claude did not return a text analysis.")
+    raise ValueError("OpenAI did not return a text analysis.")
 
 
 # ───────────────────────────── Main entry point ──────────────────────────────
@@ -1058,7 +1035,7 @@ def parse_chart_query(
 
     normalized_previous = _normalize_previous_query(previous_query)
 
-    analysis = _call_claude_for_intent(
+    analysis = _call_model_for_intent(
         normalized_message,
         previous_query=previous_query,
         conversation_messages=conversation_messages,
@@ -1091,7 +1068,7 @@ def parse_chart_query(
             )
         return _build_clarification_result(normalized_message, analysis, missing_fields)
 
-    # Explicit clarification from Claude
+    # Explicit clarification from the model
     if analysis.get("intent") == "needs_clarification":
         missing_fields = [
             str(f).strip().lower()

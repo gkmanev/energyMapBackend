@@ -4,14 +4,14 @@ import datetime as dt
 from dataclasses import dataclass, field
 from typing import Any
 
-import anthropic
 from django.conf import settings
 
+from .llm import EnergyModelClient
 from .tools import TOOL_SCHEMAS, execute_tool
 
 
 MAX_AGENT_TURNS = 8
-DEFAULT_MAX_OUTPUT_TOKENS = 1100
+DEFAULT_MAX_OUTPUT_TOKENS = 4096
 
 
 @dataclass(frozen=True)
@@ -81,7 +81,9 @@ Chat presentation rules:
 def _serialize_content(blocks: list[Any]) -> list[dict]:
     out: list[dict] = []
     for block in blocks:
-        if block.type == "text":
+        if block.type == "reasoning":
+            out.append({"type": "reasoning", "item": block.item})
+        elif block.type == "text":
             out.append({"type": "text", "text": block.text})
         elif block.type == "tool_use":
             out.append(
@@ -113,15 +115,9 @@ def run_energy_agent(
     if not user_message:
         raise ValueError("message is required.")
 
-    api_key = getattr(settings, "ANTHROPIC_API_KEY", "") or ""
-    if not api_key:
-        raise ValueError("ANTHROPIC_API_KEY is not configured.")
-
-    model = getattr(settings, "CLAUDE_CHAT_MODEL", "claude-sonnet-4-6")
-    timeout_seconds = float(getattr(settings, "CLAUDE_CHAT_TIMEOUT", 60))
     max_output_tokens = max(
         256,
-        int(getattr(settings, "CLAUDE_CHAT_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS)),
+        int(getattr(settings, "OPENAI_CHAT_MAX_OUTPUT_TOKENS", DEFAULT_MAX_OUTPUT_TOKENS)),
     )
 
     now = (now_utc or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
@@ -131,52 +127,47 @@ def run_energy_agent(
     messages.append({"role": "user", "content": user_message})
     new_messages: list[dict] = [messages[-1]]
 
-    client = anthropic.Anthropic(api_key=api_key, timeout=timeout_seconds)
+    client = EnergyModelClient()
     ctx: dict[str, Any] = {"now_utc": now}
 
     stop_reason = "max_turns"
     last_content: list[dict] = []
 
-    for _ in range(MAX_AGENT_TURNS):
-        try:
-            response = client.messages.create(
-                model=model,
+    try:
+        for _ in range(MAX_AGENT_TURNS):
+            response = client.create(
                 max_tokens=max_output_tokens,
                 system=system,
                 messages=messages,
                 tools=TOOL_SCHEMAS,
             )
-        except anthropic.APIConnectionError as exc:
-            raise ValueError(f"Claude request failed (connection error): {exc}") from exc
-        except anthropic.RateLimitError as exc:
-            raise ValueError(f"Claude request failed (rate limit): {exc}") from exc
-        except anthropic.APIStatusError as exc:
-            raise ValueError(f"Claude request failed ({exc.status_code}): {exc.message}") from exc
 
-        last_content = _serialize_content(response.content)
-        assistant_message = {"role": "assistant", "content": last_content}
-        messages.append(assistant_message)
-        new_messages.append(assistant_message)
+            last_content = _serialize_content(response.content)
+            assistant_message = {"role": "assistant", "content": last_content}
+            messages.append(assistant_message)
+            new_messages.append(assistant_message)
 
-        if response.stop_reason != "tool_use":
-            stop_reason = response.stop_reason or "end_turn"
-            break
+            if response.stop_reason != "tool_use":
+                stop_reason = response.stop_reason or "end_turn"
+                break
 
-        tool_results: list[dict] = []
-        for block in response.content:
-            if block.type != "tool_use":
-                continue
-            tool_results.append(
-                {
-                    "type": "tool_result",
-                    "tool_use_id": block.id,
-                    "content": execute_tool(block.name, block.input, ctx),
-                }
-            )
+            tool_results: list[dict] = []
+            for block in response.content:
+                if block.type != "tool_use":
+                    continue
+                tool_results.append(
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": execute_tool(block.name, block.input, ctx),
+                    }
+                )
 
-        result_message = {"role": "user", "content": tool_results}
-        messages.append(result_message)
-        new_messages.append(result_message)
+            result_message = {"role": "user", "content": tool_results}
+            messages.append(result_message)
+            new_messages.append(result_message)
+    finally:
+        client.close()
 
     text = _extract_text(last_content)
     charts = list(ctx.get("charts", []))

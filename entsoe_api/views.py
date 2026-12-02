@@ -456,7 +456,7 @@ def _build_price_chart_panel(query: ParsedChartQuery) -> dict:
 
 
 def _fetch_price_data_for_analysis(query: ParsedDataQuery) -> list[dict]:
-    """Daily-aggregated price rows passed to Claude for open-ended analysis."""
+    """Daily-aggregated price rows passed to the model for open-ended analysis."""
     rows = (
         CountryPricePoint.objects
         .filter(
@@ -491,7 +491,7 @@ def _fetch_price_data_for_analysis(query: ParsedDataQuery) -> list[dict]:
 
 
 def _fetch_generation_data_for_analysis(query: ParsedDataQuery) -> list[dict]:
-    """Daily-aggregated RES generation rows passed to Claude for open-ended analysis."""
+    """Daily-aggregated RES generation rows passed to the model for open-ended analysis."""
     requested_psr_types = sorted(
         {pt for s in query.generation_series for pt in CHART_GENERATION_SERIES[s]["psr_types"]}
     )
@@ -531,7 +531,7 @@ def _fetch_generation_data_for_analysis(query: ParsedDataQuery) -> list[dict]:
 
 
 def _fetch_capacity_data_for_analysis(data_query: "ParsedDataQuery") -> list[dict]:
-    """Installed capacity snapshot rows passed to Claude for analysis."""
+    """Installed capacity snapshot rows passed to the model for analysis."""
     year = data_query.start_utc.year
     rows = (
         CountryCapacitySnapshot.objects

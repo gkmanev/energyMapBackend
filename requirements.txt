@@ -16,7 +16,7 @@ django-cors-headers
 django-filter==25.2
 whitenoise
 requests
-anthropic>=0.40.0
+openai>=2,<3
 openmeteo-requests
 requests-cache
 retry-requests

@@ -38,7 +38,7 @@ User = get_user_model()
 
 
 def _make_response(input_data: dict) -> MagicMock:
-    """Build the mock object returned by client.messages.create (tool_use block)."""
+    """Build the mock object returned by client.create (tool_use block)."""
     tool_block = MagicMock()
     tool_block.type = "tool_use"
     tool_block.name = "analyze_energy_query"
@@ -49,9 +49,9 @@ def _make_response(input_data: dict) -> MagicMock:
 
 
 def _make_client_mock(input_data: dict) -> MagicMock:
-    """Build a mock Anthropic client that returns the given tool input on messages.create."""
+    """Build a mock energy model client that returns the given tool input on messages.create."""
     client = MagicMock()
-    client.messages.create.return_value = _make_response(input_data)
+    client.create.return_value = _make_response(input_data)
     return client
 
 
@@ -131,9 +131,9 @@ class PartitionCountryCodesTest(SimpleTestCase):
 
 
 class ChartQueryParserTest(SimpleTestCase):
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_parses_multi_metric_daily_query(self, mock_anthropic):
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_parses_multi_metric_daily_query(self, mock_model):
         mock_client = _make_client_mock({
             "intent": "chart",
             "country": "BG",
@@ -143,7 +143,7 @@ class ChartQueryParserTest(SimpleTestCase):
             "include_prices": True,
             "timeframe": {"kind": "last_n_weeks", "amount": 2, "start_utc": None, "end_utc": None},
         })
-        mock_anthropic.return_value = mock_client
+        mock_model.return_value = mock_client
 
         result = parse_chart_query(
             "Show the wind and solar generation for BG for the last two weeks daily resolution as well as the prices",
@@ -160,13 +160,13 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertTrue(parsed.include_prices)
         self.assertEqual(parsed.start_utc, dt.datetime(2026, 4, 15, 0, 0, tzinfo=dt.timezone.utc))
         self.assertEqual(parsed.end_utc, dt.datetime(2026, 4, 29, 0, 0, tzinfo=dt.timezone.utc))
-        call_kwargs = mock_client.messages.create.call_args.kwargs
-        self.assertEqual(call_kwargs.get("model"), "claude-sonnet-4-6")
+        call_kwargs = mock_client.create.call_args.kwargs
+        self.assertEqual(call_kwargs["tool_choice"]["name"], "analyze_energy_query")
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_parses_multi_country_price_comparison_query(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_parses_multi_country_price_comparison_query(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "chart",
             "country": "BG",
             "countries": ["BG", "RO"],
@@ -192,10 +192,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(parsed.start_utc, dt.datetime(2026, 4, 1, 0, 0, tzinfo=dt.timezone.utc))
         self.assertEqual(parsed.end_utc, dt.datetime(2026, 4, 29, 0, 0, tzinfo=dt.timezone.utc))
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_parses_res_query_when_model_returns_res_series(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_parses_res_query_when_model_returns_res_series(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "chart",
             "country": "BG",
             "countries": ["BG", "RO"],
@@ -219,10 +219,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(parsed.generation_series, ["res"])
         self.assertFalse(parsed.include_prices)
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_falls_back_to_res_when_message_mentions_renewables(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_falls_back_to_res_when_message_mentions_renewables(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "chart",
             "country": "BG",
             "countries": ["BG"],
@@ -242,10 +242,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertIsNotNone(parsed)
         self.assertEqual(parsed.generation_series, ["res"])
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_defaults_last_month_to_daily_when_resolution_is_omitted(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_defaults_last_month_to_daily_when_resolution_is_omitted(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "chart",
             "country": "BG",
             "countries": ["BG", "RO"],
@@ -266,10 +266,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(parsed.resolution, "d")
         self.assertEqual(parsed.time_phrase, "last 4 weeks at daily resolution")
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_defaults_short_windows_to_native_when_resolution_is_omitted(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_defaults_short_windows_to_native_when_resolution_is_omitted(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "chart",
             "country": "BG",
             "countries": ["BG"],
@@ -290,10 +290,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(parsed.resolution, "")
         self.assertEqual(parsed.time_phrase, "last 2 days")
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_visual_follow_up_reuses_previous_query_context(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_visual_follow_up_reuses_previous_query_context(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "chart",
             "country": "",
             "countries": [],
@@ -330,10 +330,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(parsed.end_utc, dt.datetime(2026, 4, 29, 0, 0, tzinfo=dt.timezone.utc))
         self.assertEqual(parsed.resolution, "d")
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_visual_follow_up_without_context_returns_actionable_error(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_visual_follow_up_without_context_returns_actionable_error(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "chart",
             "country": "",
             "countries": [],
@@ -353,10 +353,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(result.clarification.missing_fields, ["metric", "country", "timeframe"])
         self.assertIn("Which", result.clarification.question)
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_explicit_message_details_override_stale_model_output(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_explicit_message_details_override_stale_model_output(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "chart",
             "country": "BG",
             "countries": ["BG"],
@@ -383,10 +383,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(parsed.end_utc, dt.datetime(2026, 4, 30, 0, 0, tzinfo=dt.timezone.utc))
         self.assertEqual(parsed.time_phrase, "April at daily resolution")
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_returns_clarification_when_timeframe_is_missing(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_returns_clarification_when_timeframe_is_missing(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "needs_clarification",
             "clarifying_question": "What time range should I use for BG prices?",
             "missing_fields": ["timeframe"],
@@ -408,9 +408,9 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(result.clarification.missing_fields, ["timeframe"])
         self.assertEqual(result.clarification.question, "What time range should I use for BG prices?")
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_passes_recent_conversation_context_to_claude(self, mock_anthropic):
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_passes_recent_conversation_context_to_model(self, mock_model):
         mock_client = _make_client_mock({
             "intent": "chart",
             "country": "BG",
@@ -421,7 +421,7 @@ class ChartQueryParserTest(SimpleTestCase):
             "chart_type": "line",
             "timeframe": {"kind": "last_n_weeks", "amount": 4, "start_utc": None, "end_utc": None},
         })
-        mock_anthropic.return_value = mock_client
+        mock_model.return_value = mock_client
 
         result = parse_chart_query(
             "last month",
@@ -438,7 +438,7 @@ class ChartQueryParserTest(SimpleTestCase):
         )
 
         self.assertEqual(result.status, "ready")
-        messages_sent = mock_client.messages.create.call_args.kwargs.get("messages", [])
+        messages_sent = mock_client.create.call_args.kwargs.get("messages", [])
         self.assertTrue(any(
             item["role"] == "assistant" and item["content"] == "What time range should I use for BG prices?"
             for item in messages_sent
@@ -450,10 +450,10 @@ class ChartQueryParserTest(SimpleTestCase):
         self.assertEqual(messages_sent[-1], {"role": "user", "content": "last month"})
 
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.chart_query.anthropic.Anthropic")
-    def test_parses_data_intent_as_price_stats_query(self, mock_anthropic):
-        mock_anthropic.return_value = _make_client_mock({
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.chart_query.EnergyModelClient")
+    def test_parses_data_intent_as_price_stats_query(self, mock_model):
+        mock_model.return_value = _make_client_mock({
             "intent": "data",
             "data_type": "prices",
             "country": "ES",
@@ -837,11 +837,11 @@ class ChartQueryApiTest(TestCase):
                 resolution="PT60M",
             )
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.agent.anthropic.Anthropic")
-    def test_chart_query_returns_chart_specs(self, mock_anthropic):
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.agent.EnergyModelClient")
+    def test_chart_query_returns_chart_specs(self, mock_model):
         client = MagicMock()
-        client.messages.create.side_effect = [
+        client.create.side_effect = [
             _make_agent_tool_response(
                 "render_chart",
                 {
@@ -858,7 +858,7 @@ class ChartQueryApiTest(TestCase):
             ),
             _make_agent_text_response("Showing RES generation for BG and RO for April as a line chart."),
         ]
-        mock_anthropic.return_value = client
+        mock_model.return_value = client
 
         response = self.client.post(
             "/api/chart-query/",
@@ -876,19 +876,19 @@ class ChartQueryApiTest(TestCase):
         self.assertEqual(payload["charts"][0]["series"], ["res"])
         self.assertEqual(payload["charts"][0]["resolution"], "d")
 
-        first_request = client.messages.create.call_args_list[0].kwargs
-        self.assertEqual(first_request["max_tokens"], 1100)
+        first_request = client.create.call_args_list[0].kwargs
+        self.assertEqual(first_request["max_tokens"], 4096)
         self.assertIn("Write for a narrow chat panel", first_request["system"])
 
     @override_settings(
-        ANTHROPIC_API_KEY="test-key",
-        CLAUDE_CHAT_MODEL="claude-sonnet-4-6",
+        OPENAI_API_KEY="test-key",
+        OPENAI_CHAT_MODEL="gpt-6-luna",
         ENTSOE_PRICE_COUNTRY_TO_EICS={"BG": "bg", "RO": "ro"},
     )
-    @patch("entsoe_api.agent.anthropic.Anthropic")
-    def test_chart_query_fetches_data_via_tool_for_text_answer(self, mock_anthropic):
+    @patch("entsoe_api.agent.EnergyModelClient")
+    def test_chart_query_fetches_data_via_tool_for_text_answer(self, mock_model):
         client = MagicMock()
-        client.messages.create.side_effect = [
+        client.create.side_effect = [
             _make_agent_tool_response(
                 "get_day_ahead_prices",
                 {
@@ -900,7 +900,7 @@ class ChartQueryApiTest(TestCase):
             ),
             _make_agent_text_response("BG average day-ahead price was 80.0 EUR/MWh over the requested window."),
         ]
-        mock_anthropic.return_value = client
+        mock_model.return_value = client
 
         response = self.client.post(
             "/api/chart-query/",
@@ -914,7 +914,7 @@ class ChartQueryApiTest(TestCase):
         self.assertEqual(payload["charts"], [])
         self.assertIn("80.0 EUR/MWh", payload["text"])
 
-        second_call_messages = client.messages.create.call_args_list[1].kwargs["messages"]
+        second_call_messages = client.create.call_args_list[1].kwargs["messages"]
         tool_result_message = next(
             message
             for message in reversed(second_call_messages)
@@ -929,11 +929,11 @@ class ChartQueryApiTest(TestCase):
         self.assertEqual(tool_result_payload["rows"][0]["price_eur_mwh"], 70.0)
         self.assertEqual(tool_result_payload["rows"][1]["price_eur_mwh"], 100.0)
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.agent.anthropic.Anthropic")
-    def test_chart_query_reuses_raw_conversation_history_for_follow_up(self, mock_anthropic):
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.agent.EnergyModelClient")
+    def test_chart_query_reuses_raw_conversation_history_for_follow_up(self, mock_model):
         first_client = MagicMock()
-        first_client.messages.create.side_effect = [
+        first_client.create.side_effect = [
             _make_agent_tool_response(
                 "render_chart",
                 {
@@ -953,7 +953,7 @@ class ChartQueryApiTest(TestCase):
         ]
 
         second_client = MagicMock()
-        second_client.messages.create.side_effect = [
+        second_client.create.side_effect = [
             _make_agent_tool_response(
                 "render_chart",
                 {
@@ -972,7 +972,7 @@ class ChartQueryApiTest(TestCase):
             _make_agent_text_response("Switched it to a bar chart."),
         ]
 
-        mock_anthropic.side_effect = [first_client, second_client]
+        mock_model.side_effect = [first_client, second_client]
 
         first_response = self.client.post(
             "/api/chart-query/",
@@ -998,7 +998,7 @@ class ChartQueryApiTest(TestCase):
         self.assertEqual(payload["charts"][0]["chart_type"], "bar")
         self.assertEqual(payload["conversation_id"], conversation_id)
 
-        second_request_messages = second_client.messages.create.call_args_list[0].kwargs["messages"]
+        second_request_messages = second_client.create.call_args_list[0].kwargs["messages"]
         self.assertEqual(second_request_messages[0]["role"], "user")
         self.assertEqual(second_request_messages[1]["role"], "assistant")
         self.assertEqual(second_request_messages[1]["content"][0]["type"], "tool_use")
@@ -1009,14 +1009,14 @@ class ChartQueryApiTest(TestCase):
         self.assertEqual(len(history), 8)
         self.assertEqual(history[1]["content"][0]["name"], "render_chart")
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.agent.anthropic.Anthropic")
-    def test_chart_query_returns_text_for_clarification(self, mock_anthropic):
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.agent.EnergyModelClient")
+    def test_chart_query_returns_text_for_clarification(self, mock_model):
         client = MagicMock()
-        client.messages.create.return_value = _make_agent_text_response(
+        client.create.return_value = _make_agent_text_response(
             "Which country and what time range should I use?"
         )
-        mock_anthropic.return_value = client
+        mock_model.return_value = client
 
         response = self.client.post(
             "/api/chart-query/",
@@ -1031,12 +1031,12 @@ class ChartQueryApiTest(TestCase):
         self.assertEqual(payload["text"], "Which country and what time range should I use?")
         self.assertTrue(payload["conversation_id"])
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.agent.anthropic.Anthropic")
-    def test_anonymous_chat_is_limited_to_three_prompts(self, mock_anthropic):
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.agent.EnergyModelClient")
+    def test_anonymous_chat_is_limited_to_three_prompts(self, mock_model):
         client = MagicMock()
-        client.messages.create.return_value = _make_agent_text_response("Done.")
-        mock_anthropic.return_value = client
+        client.create.return_value = _make_agent_text_response("Done.")
+        mock_model.return_value = client
 
         for _ in range(3):
             # Fresh clients model cross-origin browser requests that do not send
@@ -1059,11 +1059,11 @@ class ChartQueryApiTest(TestCase):
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response.json()["code"], "anonymous_prompt_limit_reached")
         self.assertIn("limit", response.json()["error"].lower())
-        self.assertEqual(client.messages.create.call_count, 3)
+        self.assertEqual(client.create.call_count, 3)
 
-    @override_settings(ANTHROPIC_API_KEY="test-key", CLAUDE_CHAT_MODEL="claude-sonnet-4-6")
-    @patch("entsoe_api.agent.anthropic.Anthropic")
-    def test_authenticated_chat_is_not_limited(self, mock_anthropic):
+    @override_settings(OPENAI_API_KEY="test-key", OPENAI_CHAT_MODEL="gpt-6-luna")
+    @patch("entsoe_api.agent.EnergyModelClient")
+    def test_authenticated_chat_is_not_limited(self, mock_model):
         user = User.objects.create_user(
             username="member@example.com",
             email="member@example.com",
@@ -1071,8 +1071,8 @@ class ChartQueryApiTest(TestCase):
         )
         access_token = str(RefreshToken.for_user(user).access_token)
         client = MagicMock()
-        client.messages.create.return_value = _make_agent_text_response("Done.")
-        mock_anthropic.return_value = client
+        client.create.return_value = _make_agent_text_response("Done.")
+        mock_model.return_value = client
 
         for _ in range(4):
             response = self.client.post(
