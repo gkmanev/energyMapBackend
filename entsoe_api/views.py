@@ -167,8 +167,8 @@ def _floor_15min(d: dt.datetime) -> dt.datetime:
     d = _ensure_utc(d).replace(second=0, microsecond=0)
     return d - dt.timedelta(minutes=d.minute % 15)
 
-def _parse_iso_utc_floor_hour(s: str) -> dt.datetime:
-    """Parse ISO datetime/date and floor to hour in UTC."""
+def _parse_iso_utc(s: str) -> dt.datetime:
+    """Parse an ISO datetime/date into UTC without dropping timestamp precision."""
     raw_value = (s or "").strip()
 
     if not raw_value:
@@ -189,7 +189,12 @@ def _parse_iso_utc_floor_hour(s: str) -> dt.datetime:
             f"Invalid datetime '{raw_value}'. Use ISO datetime (e.g. 2026-02-11T22:00:00Z) or date (YYYY-MM-DD)."
         )
 
-    return _utc_floor_hour(d)
+    return _ensure_utc(d)
+
+
+def _parse_iso_utc_floor_hour(s: str) -> dt.datetime:
+    """Parse ISO datetime/date and floor to hour in UTC."""
+    return _utc_floor_hour(_parse_iso_utc(s))
 
 def _bool_param(request, key: str) -> bool:
     return (request.query_params.get(key, "") or "").lower() in ("1", "y", "yes", "true")
@@ -572,6 +577,7 @@ def _compute_window_utc(
     allow_yesterday: bool = True,
     use_local_for_yesterday: bool = False,
     align_to_15min: bool = False,
+    preserve_explicit_times: bool = False,
 ) -> Tuple[dt.datetime, dt.datetime, str]:
     """
     Compute [start_utc, end_utc) and a label.
@@ -579,7 +585,8 @@ def _compute_window_utc(
       - 'today'     -> [00:00, 24:00) today (UTC)
       - 'dayahead'  -> [00:00 tomorrow, 24:00 tomorrow) (UTC)
       - 'yesterday' -> [00:00 yesterday, 24:00 yesterday) (UTC or local if requested)
-    Else requires explicit start & end (ISO). Floors to hour unless align_to_15min=True.
+    Else requires explicit start & end (ISO). Explicit generation ranges can
+    preserve exact observation times; other callers retain interval alignment.
     """
     now = _now_utc()
     today_utc = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -624,6 +631,8 @@ def _compute_window_utc(
             "Provide start & end (ISO UTC, e.g. 2025-09-18T00:00:00Z) "
             "or use period=today|yesterday|dayahead."
         )
+    if preserve_explicit_times:
+        return _parse_iso_utc(start_s), _parse_iso_utc(end_s), "custom range"
     start = _parse_iso_utc_floor_hour(start_s)
     end = _parse_iso_utc_floor_hour(end_s)
     if align_to_15min:
@@ -1790,6 +1799,7 @@ class CountryGenerationRangeView(APIView):
                 allow_yesterday=True,
                 use_local_for_yesterday=use_local,
                 align_to_15min=True,
+                preserve_explicit_times=True,
             )
         except ValueError as e:
             return Response({"detail": str(e)}, status=400)
@@ -2689,6 +2699,7 @@ class CountryGenerationBulkRangeView(APIView):
                 allow_yesterday=True,
                 use_local_for_yesterday=use_local,
                 align_to_15min=True,
+                preserve_explicit_times=True,
             )
         except ValueError as e:
             return Response({"detail": str(e)}, status=400)
