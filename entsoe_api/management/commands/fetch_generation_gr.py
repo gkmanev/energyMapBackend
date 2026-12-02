@@ -59,12 +59,16 @@ def fetch(day, timeout=30):
 class Command(BaseCommand):
     help = (
         "Display Greece's hourly generation from IPTO (ADMIE), in MWh per hour. "
-        "Defaults to today in Europe/Athens. Prints results only; no database or file writes."
+        "Defaults to today in Europe/Athens. Prints results; --save stores IPTO "
+        "categories other than wind/solar while retaining existing ENTSO-E wind and solar."
     )
 
     def add_arguments(self, parser):
         parser.add_argument("date", nargs="?", help="Greek-local date YYYY-MM-DD (default: today).")
         parser.add_argument("--timeout", type=int, default=30, help="HTTP timeout in seconds (default: 30).")
+        mode = parser.add_mutually_exclusive_group()
+        mode.add_argument("--save", action="store_true", help="Save published IPTO generation (excluding combined RES) to the database.")
+        mode.add_argument("--dry-run", action="store_true", help="Preview normalized UTC records without database writes.")
 
     def handle(self, *args, **options):
         if options["timeout"] <= 0:
@@ -106,3 +110,19 @@ class Command(BaseCommand):
         for column in columns[1:]:
             value = "" if latest[column] is None else latest[column]
             self.stdout.write(f"  {column:<20} {value}")
+
+        if options["save"] or options["dry_run"]:
+            import pandas as pd
+            from entsoe_api.ipto_data import COLUMNS, generation_records, save_hybrid_generation
+
+            df = pd.DataFrame(generation_records(day, rows), columns=COLUMNS)
+            if df.empty:
+                self.stdout.write("No published IPTO generation to save.")
+                return
+            self.stdout.write("\nIPTO generation excluding combined RES (UTC interval starts):")
+            self.stdout.write(df.to_string(index=False))
+            if options["save"]:
+                written = save_hybrid_generation(df)
+                self.stdout.write(self.style.SUCCESS(f"Saved {written} IPTO generation rows for GR."))
+            else:
+                self.stdout.write(f"Dry run: {len(df)} rows; no database writes.")

@@ -21,6 +21,7 @@ from entsoe_api.entsoe_data import EntsoeGenerationByType
 
 from dotenv import load_dotenv
 from entsoe_api.helper import save_generation_df
+from entsoe_api.ipto_data import fetch_hybrid_generation, save_hybrid_generation
 load_dotenv()
 
 # Suppress Django timezone warnings since we handle timezone conversion
@@ -109,6 +110,7 @@ class Command(BaseCommand):
         "Fetch ENTSO-E Actual Generation per Production Type (A75/A16) "
         "for one country (--country ISO) or all countries except BG (default). "
         "BG actual generation is fetched separately from ESO. "
+        "GR uses IPTO except wind and solar, which remain on ENTSO-E. "
         "Auto-aligns time window to 15-minute MTU boundaries. "
         "Includes rate limiting to prevent API flooding."
     )
@@ -122,7 +124,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--psr-type",
             type=str,
-            help="Optional PSR code filter (e.g. 'B16' for Solar).",
+            help="Optional PSR code filter (e.g. 'B16' for Solar). GR combined IPTO hydro uses HYDR.",
         )
         # Time window: either last N hours, or explicit start/end
         parser.add_argument(
@@ -203,6 +205,10 @@ class Command(BaseCommand):
         """
         for attempt in range(max_retries):
             try:
+                if country == "GR":
+                    return fetch_hybrid_generation(
+                        api_key, eics, start, end, psr_type=psr_type, aggregate=aggregate,
+                    )
                 df = EntsoeGenerationByType.query_all_countries(
                     api_key=api_key,
                     country_to_eics={country: eics},
@@ -340,7 +346,8 @@ class Command(BaseCommand):
                 
                 # Save to database immediately (batch save per country)
                 try:
-                    written = save_generation_df(df)
+                    written = (save_hybrid_generation(df, psr_type=psr_type)
+                               if country == "GR" else save_generation_df(df))
                     total_rows_saved += written
                     successful += 1
                     self.stdout.write(
