@@ -9,6 +9,7 @@ from django.core.management.base import BaseCommand, CommandError
 from dotenv import load_dotenv
 
 from entsoe_api.entsoe_data import PSRTYPE_MAPPINGS
+from entsoe_api.eso_data import EsoClient
 
 load_dotenv()
 
@@ -78,16 +79,25 @@ def _extract_results(payload: Any) -> List[Dict[str, Any]]:
 
 class Command(BaseCommand):
     help = (
-        "Fetch BG generation snapshots from the ESO BG endpoint and upsert them "
-        "into CountryGenerationByType."
+        "Fetch BG generation snapshots and upsert them into CountryGenerationByType. "
+        "Fetch directly from www.eso.bg by default, or use --source api for the existing "
+        "generation service. Direct ESO data uses UTC observation time "
+        "and cannot backfill history."
     )
 
     def add_arguments(self, parser):
         parser.add_argument(
+            "--source",
+            choices=["api", "eso"],
+            default=os.getenv("ESO_BG_GENERATION_SOURCE", "eso"),
+            help="eso: direct ESO live snapshot (default); api: existing generation service. "
+                 "Can also be set with ESO_BG_GENERATION_SOURCE.",
+        )
+        parser.add_argument(
             "--url",
             type=str,
             default=os.getenv("ESO_BG_GENERATION_URL", DEFAULT_BG_GENERATION_URL),
-            help="Generation endpoint URL.",
+            help="Generation endpoint URL for --source api.",
         )
         parser.add_argument(
             "--timeout",
@@ -142,12 +152,25 @@ class Command(BaseCommand):
         url = str(options["url"]).strip()
         timeout = int(options["timeout"])
 
-        if not url:
+        if options["source"] == "api" and not url:
             raise CommandError("A non-empty --url is required.")
         if timeout <= 0:
             raise CommandError("--timeout must be > 0.")
 
-        raw_records = self._fetch_pages(url=url, timeout=timeout)
+        source = options["source"]
+        if source not in ("api", "eso"):
+            raise CommandError("ESO_BG_GENERATION_SOURCE must be 'api' or 'eso'.")
+        if source == "eso":
+            self.stdout.write("Fetching current generation directly from www.eso.bg")
+            client = EsoClient(timeout=timeout)
+            try:
+                raw_records = client.live()
+            except (requests.RequestException, ValueError, TypeError) as exc:
+                raise CommandError(f"Failed to fetch direct ESO BG generation data: {exc}") from exc
+            finally:
+                client.close()
+        else:
+            raw_records = self._fetch_pages(url=url, timeout=timeout)
         if not raw_records:
             self.stdout.write(self.style.WARNING("No generation records returned."))
             return
