@@ -108,8 +108,8 @@ def _prepare_export_df(
 class Command(BaseCommand):
     help = (
         "Fetch ENTSO-E Actual Generation per Production Type (A75/A16) "
-        "for one country (--country ISO) or all countries except BG (default). "
-        "BG actual generation is fetched separately from ESO. "
+        "for one country (--country ISO) or all countries except BG/PL (default). "
+        "BG/PL actual generation is fetched separately from ESO/PSE. "
         "GR uses IPTO except wind and solar, which remain on ENTSO-E. "
         "Auto-aligns time window to 15-minute MTU boundaries. "
         "Includes rate limiting to prevent API flooding."
@@ -255,16 +255,23 @@ class Command(BaseCommand):
             raise CommandError(
                 "BG actual generation uses ESO. Run fetch_generation_eso_bg instead."
             )
+        if country_arg == "PL":
+            raise CommandError(
+                "PL actual generation uses PSE live snapshots. Run fetch_generation_pse_pl instead; "
+                "the live feed cannot backfill history."
+            )
         if country_arg != "ALL":
             if country_arg not in mapping:
                 known = ", ".join(sorted(mapping.keys()))
                 raise CommandError(f"Unknown country '{country_arg}'. Known: {known}")
             country_to_eics: Dict[str, Union[str, List[str]]] = {country_arg: mapping[country_arg]}
         else:
-            # Keep the shared mapping intact: BG prices and forecasts still use it.
-            country_to_eics = {country: eics for country, eics in mapping.items() if country != "BG"}
+            # Prices and forecasts still use the shared BG/PL mapping.
+            country_to_eics = {country: eics for country, eics in mapping.items() if country not in {"BG", "PL"}}
             if "BG" in mapping:
                 self.stdout.write("Skipping BG ENTSO-E generation; BG snapshots are fetched separately from ESO.")
+            if "PL" in mapping:
+                self.stdout.write("Skipping PL ENTSO-E generation; PL snapshots are fetched separately from PSE.")
 
         psr_type = options.get("psr_type")
         aggregate = not options.get("no_aggregate")

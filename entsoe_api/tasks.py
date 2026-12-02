@@ -251,3 +251,10 @@ def fetch_generation_eso_bg_quarter_hourly_task(self):
     """Fetch BG generation snapshots from the ESO BG endpoint every 15 minutes."""
     logger.info("Running BG ESO generation fetch task")
     call_command("fetch_generation_eso_bg")
+
+
+@shared_task(bind=True, autoretry_for=(Exception,), retry_backoff=True, retry_kwargs={"max_retries": 3})
+def fetch_generation_pse_pl_quarter_hourly_task(self):
+    """Fetch current Polish generation from PSE every 15 minutes."""
+    logger.info("Running PL PSE generation fetch task")
+    call_command("fetch_generation_pse_pl")
