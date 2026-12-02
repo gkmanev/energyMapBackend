@@ -1,0 +1,90 @@
+[
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "B14",
+    "psr_name": "Nuclear",
+    "generation_MW": 2033.75,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "TCON",
+    "psr_name": "Thermal Condensing",
+    "generation_MW": 2270.01,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "TCHP",
+    "psr_name": "Thermal CHP",
+    "generation_MW": 442.54,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "TIND",
+    "psr_name": "Thermal Industrial",
+    "generation_MW": 93.29,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "B12",
+    "psr_name": "Hydro Water Reservoir",
+    "generation_MW": 492.04,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "B11",
+    "psr_name": "Hydro Run-of-river and pondage",
+    "generation_MW": 88.32,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "B19",
+    "psr_name": "Wind Onshore",
+    "generation_MW": 476.33,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "B16",
+    "psr_name": "Solar",
+    "generation_MW": 1396.06,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "B01",
+    "psr_name": "Biomass",
+    "generation_MW": 15.65,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "B98",
+    "psr_name": "BESS Discharging",
+    "generation_MW": 119.95,
+    "resolution": "snapshot"
+  },
+  {
+    "country": "BG",
+    "datetime_utc": "2026-12-02 09:08:53.226643+00:00",
+    "psr_type": "B99",
+    "psr_name": "BESS Charging",
+    "generation_MW": 184.72,
+    "resolution": "snapshot"
+  }
+]

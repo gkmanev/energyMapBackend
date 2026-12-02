@@ -8,7 +8,41 @@ import time
 import requests
 
 PAGE = "https://www.eso.bg/doc/?460"
+BASE = "https://www.eso.bg"
 LIVE = "https://www.eso.bg/api/rabota_na_EEC_json.php?tovar"
+FORECAST = "https://www.eso.bg/api/load_plus_forecast.json.php"
+
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36")
+
+# Headers for the XHR/API calls - mirrors what Chrome sends from the page.
+HEADERS = {
+    "User-Agent": UA,
+    "Accept": "application/json, text/javascript, */*; q=0.01",
+    "Accept-Language": "bg-BG,bg;q=0.9,en;q=0.8",
+    "Accept-Encoding": "gzip, deflate",
+    "X-Requested-With": "XMLHttpRequest",
+    "Referer": PAGE,
+    "Origin": BASE,
+    "Sec-Fetch-Site": "same-origin",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Dest": "empty",
+    "Connection": "keep-alive",
+}
+
+# Headers for the initial HTML page load.
+PAGE_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-User": "?1",
+    "Upgrade-Insecure-Requests": "1",
+    "X-Requested-With": None,  # requests drops headers set to None
+    "Origin": None,
+    "Referer": None,
+}
+
 
 # ESO reports thermal plants by role, not fuel. Preserve that distinction with
 # local four-character codes instead of inventing ENTSO-E fuel classifications.
@@ -74,39 +108,46 @@ def generation_records(payload, observed_at):
     return records
 
 
-class EsoClient:
+class EsoLiveClient:
+    """Shared HTTP session for both the diagnostic and database commands."""
+
     def __init__(self, timeout=30):
         self.timeout = timeout
         self.session = requests.Session()
-        self.session.headers.update({
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-            ),
-            "Accept": "application/json, text/javascript, */*; q=0.01",
-            "Accept-Language": "bg,en;q=0.8",
-            "X-Requested-With": "XMLHttpRequest",
-            "Referer": PAGE,
-        })
+        self.session.headers.update(HEADERS)
+        self._started = False
 
     def start_session(self):
-        response = self.session.get(PAGE, timeout=self.timeout)
+        self._started = False
+        response = self.session.get(PAGE, timeout=self.timeout, headers=PAGE_HEADERS)
         response.raise_for_status()
         response = self.session.get(
-            LIVE,
-            params={"start_live_session": "1", "_": int(time.time() * 1000)},
+            f"{LIVE}&start_live_session=1&_={int(time.time() * 1000)}",
             timeout=self.timeout,
         )
         response.raise_for_status()
+        self._started = True
 
-    def live(self):
-        self.start_session()
+    def live_rows(self):
+        if not self._started:
+            self.start_session()
         response = self.session.get(LIVE, timeout=self.timeout)
         if response.status_code == 403:
             self.start_session()
             response = self.session.get(LIVE, timeout=self.timeout)
         response.raise_for_status()
-        return generation_records(response.json(), dt.datetime.now(dt.timezone.utc))
+        return response.json()
+
+    def forecast(self):
+        response = self.session.get(FORECAST, timeout=self.timeout)
+        response.raise_for_status()
+        return response.json()
 
     def close(self):
         self.session.close()
+
+
+class EsoClient(EsoLiveClient):
+    def live(self):
+        rows = self.live_rows()
+        return generation_records(rows, dt.datetime.now(dt.timezone.utc))

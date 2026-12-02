@@ -41,7 +41,7 @@ class EsoLiveCommandTests(SimpleTestCase):
         call_command("eso_live", stdout=out)
         self.assertIn("solar", out.getvalue())
         self.assertIn("5000", out.getvalue())
-        client_class.return_value.s.close.assert_called_once()
+        client_class.return_value.close.assert_called_once()
 
     @patch("entsoe_api.management.commands.eso_live.EsoClient")
     def test_forecast_writes_requested_csv(self, client_class):
@@ -54,7 +54,7 @@ class EsoLiveCommandTests(SimpleTestCase):
                     ["date", "hour", "load_mw"], ["02.12.2026", "1", "100"], ["02.12.2026", "2", "200"],
                 ])
         client_class.return_value.live.assert_not_called()
-        client_class.return_value.s.close.assert_called_once()
+        client_class.return_value.close.assert_called_once()
 
     def test_invalid_poll_interval_is_rejected(self):
         with self.assertRaisesMessage(CommandError, "greater than zero"):

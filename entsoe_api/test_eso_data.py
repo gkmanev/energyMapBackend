@@ -70,8 +70,10 @@ class EsoDataTests(SimpleTestCase):
         self.assertEqual(session.get.call_count, 6)
         calls = session.get.call_args_list
         self.assertEqual(calls[0].args, (PAGE,))
-        self.assertEqual(calls[1].args, (LIVE,))
-        self.assertEqual(calls[1].kwargs["params"]["start_live_session"], "1")
+        self.assertIn(f"{LIVE}&start_live_session=1&_", calls[1].args[0])
+        self.assertEqual(calls[0].kwargs["headers"]["Sec-Fetch-Mode"], "navigate")
+        self.assertIsNone(calls[0].kwargs["headers"]["X-Requested-With"])
+        self.assertEqual(session.headers.update.call_args.args[0]["Origin"], "https://www.eso.bg")
         self.assertEqual(calls[2].kwargs["timeout"], 7)
         client.close()
         session.close.assert_called_once()

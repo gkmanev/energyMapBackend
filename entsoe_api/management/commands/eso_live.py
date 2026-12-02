@@ -29,10 +29,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 import requests
 
-BASE = "https://www.eso.bg"
-PAGE = f"{BASE}/doc/?460"
-LIVE = f"{BASE}/api/rabota_na_EEC_json.php"
-FORECAST = f"{BASE}/api/load_plus_forecast.json.php"
+from entsoe_api.eso_data import EsoLiveClient
 
 # Bulgarian label -> column name
 LABELS = {
@@ -51,78 +48,9 @@ LABELS = {
     "Помпи": "pumps",
 }
 
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36")
-
-# Headers for the XHR/API calls - mirrors what Chrome sends from the page.
-HEADERS = {
-    "User-Agent": UA,
-    "Accept": "application/json, text/javascript, */*; q=0.01",
-    "Accept-Language": "bg-BG,bg;q=0.9,en;q=0.8",
-    "Accept-Encoding": "gzip, deflate",
-    "X-Requested-With": "XMLHttpRequest",
-    "Referer": PAGE,
-    "Origin": BASE,
-    "Sec-Fetch-Site": "same-origin",
-    "Sec-Fetch-Mode": "cors",
-    "Sec-Fetch-Dest": "empty",
-    "Connection": "keep-alive",
-}
-
-# Headers for the initial HTML page load.
-PAGE_HEADERS = {
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Sec-Fetch-Site": "none",
-    "Sec-Fetch-Mode": "navigate",
-    "Sec-Fetch-Dest": "document",
-    "Sec-Fetch-User": "?1",
-    "Upgrade-Insecure-Requests": "1",
-    "X-Requested-With": None,  # requests drops headers set to None
-    "Origin": None,
-    "Referer": None,
-}
-
-
-def _snippet(resp, n=300):
-    text = re.sub(r"<[^>]+>", " ", resp.text or "")
-    return re.sub(r"\s+", " ", text).strip()[:n] or "<empty>"
-
-
-class EsoClient:
-    def __init__(self):
-        self.s = requests.Session()
-        self.s.headers.update(HEADERS)
-        self._started = False
-
-    def start_session(self):
-        # Load the page first (sets the base session cookie), then open the live session.
-        p = self.s.get(PAGE, timeout=20, headers=PAGE_HEADERS)
-        if p.status_code != 200:
-            raise RuntimeError(
-                f"Even the HTML page was refused (HTTP {p.status_code}) - the server is "
-                f"blocking this machine/IP, not the API call. Body: {_snippet(p)}")
-        r = self.s.get(f"{LIVE}?tovar&start_live_session=1&_={int(time.time() * 1000)}",
-                       timeout=20)
-        if r.status_code not in (200, 204):
-            raise RuntimeError(
-                f"start_live_session failed: HTTP {r.status_code}; "
-                f"cookies={list(self.s.cookies.keys())}; body: {_snippet(r)}")
-        self._started = True
-
+class EsoClient(EsoLiveClient):
     def live(self):
-        if not self._started:
-            self.start_session()
-        r = self.s.get(LIVE + "?tovar", timeout=20)
-        if r.status_code == 403:  # session expired -> reopen once
-            self.start_session()
-            r = self.s.get(LIVE + "?tovar", timeout=20)
-        r.raise_for_status()
-        return parse_live(r.json())
-
-    def forecast(self):
-        r = self.s.get(FORECAST, timeout=20)
-        r.raise_for_status()
-        return r.json()
+        return parse_live(self.live_rows())
 
 
 def parse_live(rows):
@@ -201,4 +129,4 @@ class Command(BaseCommand):
         except (requests.RequestException, RuntimeError, ValueError, TypeError, KeyError, OSError) as exc:
             raise CommandError(str(exc)) from exc
         finally:
-            client.s.close()
+            client.close()
